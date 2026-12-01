@@ -38,17 +38,18 @@ function normalizePackingList(packingList) {
 
 const createTrip = asyncHandler(async (req, res) => {
   const { destination, durationDays, budgetTier, interests, travelMonth } = req.body;
+  const days = Number(durationDays);
 
-  if (!destination || !durationDays || !budgetTier) {
+  if (!destination || durationDays === undefined || durationDays === null || !budgetTier) {
     return res.status(400).json({ message: 'destination, durationDays, and budgetTier are required.' });
   }
-  if (durationDays < 1 || durationDays > 60) {
-    return res.status(400).json({ message: 'durationDays must be between 1 and 60.' });
+  if (!Number.isInteger(days) || days < 1 || days > 60) {
+    return res.status(400).json({ message: 'durationDays must be an integer between 1 and 60.' });
   }
 
   const aiResult = await generateItinerary({
     destination,
-    durationDays: Number(durationDays),
+    durationDays: days,
     budgetTier,
     interests: Array.isArray(interests) ? interests : [],
     travelMonth
@@ -60,7 +61,7 @@ const createTrip = asyncHandler(async (req, res) => {
   const trip = await Trip.create({
     userId: req.user.id,
     destination,
-    durationDays,
+    durationDays: days,
     budgetTier,
     interests: Array.isArray(interests) ? interests : [],
     travelMonth: travelMonth || '',

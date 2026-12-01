@@ -34,13 +34,18 @@ async function callGemini(prompt) {
   }
 
   const data = await response.json();
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
 
-  if (!text) {
+  if (!rawText) {
     throw new Error('Gemini API returned an empty or unexpected response.');
   }
 
-  return JSON.parse(text);
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+
+  return JSON.parse(cleaned);
 }
 
 function buildItineraryPrompt({ destination, durationDays, budgetTier, interests, travelMonth }) {
@@ -181,23 +186,45 @@ function buildMockItinerary({ destination, durationDays, budgetTier, interests, 
   };
 }
 
+function hasValidApiKey() {
+  const key = process.env.GEMINI_API_KEY;
+  return Boolean(key && key.trim() && key !== 'your_gemini_api_key_here');
+}
+
 async function generateItinerary(params) {
-  if (!process.env.GEMINI_API_KEY) {
+  if (!hasValidApiKey()) {
     console.warn('[aiAgent] GEMINI_API_KEY not set — using offline mock generator.');
     return buildMockItinerary(params);
   }
   const prompt = buildItineraryPrompt(params);
-  return withRetry(() => callGemini(prompt));
+  try {
+    return await withRetry(() => callGemini(prompt));
+  } catch (err) {
+    if (err.statusCode === 429) {
+      console.warn('[aiAgent] Gemini rate-limited — falling back to offline mock generator.');
+      return buildMockItinerary(params);
+    }
+    throw err;
+  }
 }
 
 async function regenerateDay(params) {
-  if (!process.env.GEMINI_API_KEY) {
+  if (!hasValidApiKey()) {
     console.warn('[aiAgent] GEMINI_API_KEY not set — using offline mock generator.');
     const mock = buildMockItinerary({ ...params, durationDays: 1 });
     return { ...mock.itinerary[0], dayNumber: params.dayNumber };
   }
   const prompt = buildRegenerateDayPrompt(params);
-  return withRetry(() => callGemini(prompt));
+  try {
+    return await withRetry(() => callGemini(prompt));
+  } catch (err) {
+    if (err.statusCode === 429) {
+      console.warn('[aiAgent] Gemini rate-limited — falling back to offline mock generator.');
+      const mock = buildMockItinerary({ ...params, durationDays: 1 });
+      return { ...mock.itinerary[0], dayNumber: params.dayNumber };
+    }
+    throw err;
+  }
 }
 
 module.exports = { generateItinerary, regenerateDay };

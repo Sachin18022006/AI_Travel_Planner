@@ -11,17 +11,21 @@ const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
 
+// Render (and most cloud hosts) sit behind a reverse proxy; required for express-rate-limit
+app.set('trust proxy', 1);
 
 const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:3000')
   .split(',')
-  .map((o) => o.trim());
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      
       if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-      return callback(new Error('Not allowed by CORS'));
+      const err = new Error('Not allowed by CORS');
+      err.statusCode = 403;
+      return callback(err);
     },
     credentials: true
   })
@@ -37,9 +41,14 @@ const authLimiter = rateLimit({
 app.use('/api/auth', authLimiter);
 
 
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', service: 'ai-travel-planner-api', time: new Date().toISOString() });
+const healthPayload = () => ({
+  status: 'ok',
+  service: 'ai-travel-planner-api',
+  time: new Date().toISOString()
 });
+
+app.get('/', (req, res) => res.json(healthPayload()));
+app.get('/api/health', (req, res) => res.json(healthPayload()));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/trips', tripRoutes);
@@ -51,10 +60,12 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 
-connectDB().then(() => {
-  app.listen(PORT, () => {
-    console.log(`[server] AI Travel Planner API running on port ${PORT}`);
+if (require.main === module) {
+  connectDB().then(() => {
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`[server] AI Travel Planner API running on port ${PORT}`);
+    });
   });
-});
+}
 
 module.exports = app;
